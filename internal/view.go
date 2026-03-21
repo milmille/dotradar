@@ -85,31 +85,27 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	borders.Render(bound, mapContainer)
 	s.Show()
 
-	ticker := time.NewTicker(1 * time.Second)
+	ticker := time.NewTicker(50 * time.Millisecond)
+	ticker.Stop()
 	tickerDone := make(chan bool)
 	mainDone := make(chan bool)
+	offset := 15
 	go func() {
-		index := 0
-		forward := true
+		index := -8
 		for {
 			select {
 			case <-tickerDone:
-				return
-			case <-ticker.C:
-				s.SetContent(15+index, mapContainer.Height+5, '|', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
-				if forward {
-					s.SetContent(15+(index-1), mapContainer.Height+5, ' ', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
-					index++
-				} else {
-					s.SetContent(15+(index+1), mapContainer.Height+5, ' ', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
-					index--
+				for j := range 5 {
+					s.SetContent(offset+j, mapContainer.Height+5, ' ', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
 				}
-				if index == 6 {
-					forward = false
-					index -= 2
-				} else if index == -1 {
-					forward = true
-					index += 2
+				s.Show()
+			case <-ticker.C:
+				for j := range 5 {
+					s.SetContent(offset+j, mapContainer.Height+5, getThrobberChar(j, index), nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
+				}
+				index++
+				if index == 16 {
+					index = -8
 				}
 				s.Show()
 			}
@@ -136,33 +132,33 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 					// zoom in
 					zoom -= 1000
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced)
+					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
 				} else if ev.Rune() == 'u' || ev.Rune() == 'U' {
 					// zoom out
 					zoom += 1000
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced)
+					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
 					// s.Show()
 				} else if ev.Rune() == 'l' || ev.Rune() == 'L' {
 					// right
 					center = orb.Point{center[0] + 100000, center[1]}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced)
+					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
 				} else if ev.Rune() == 'h' || ev.Rune() == 'H' {
 					// left
 					center = orb.Point{center[0] - 100000, center[1]}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced)
+					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
 				} else if ev.Rune() == 'j' || ev.Rune() == 'J' {
 					// down
 					center = orb.Point{center[0], center[1] - 100000}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced)
+					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
 				} else if ev.Rune() == 'k' || ev.Rune() == 'K' {
 					// up
 					center = orb.Point{center[0], center[1] + 100000}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced)
+					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
 				} else if ev.Rune() == 'q' || ev.Rune() == 'Q' {
 					mainDone <- true
 				}
@@ -177,18 +173,30 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	ticker.Stop()
 }
 
-func stack(s tcell.Screen, bound orb.Bound, container *Container, border, radar Layer, debounced func(f func())) {
+func stack(s tcell.Screen, bound orb.Bound, container *Container, border, radar Layer, debounced func(f func()), ticker *time.Ticker, tickerDone chan bool) {
 	// TODO: s.Clear is clearing the whole screen, should write an implementation to only clear the map container
 	// to prevent clearing other parts of the UI
 	border.Clear()
 	radar.Clear()
+	ticker.Reset(50 * time.Millisecond)
 	f := func() {
 		border.Clear()
 		radar.Render(bound, container)
 		border.Render(bound, container)
+		ticker.Stop()
+		tickerDone <- true
 		s.Show()
 	}
 	debounced(f)
 	border.Render(bound, container)
 	s.Show()
+}
+
+func getThrobberChar(position, index int) rune {
+	runeIndex := 5 - int(math.Abs(float64(position)-float64(index)))
+	// runeIndex := ((position - index) + 8) % 8
+	if runeIndex <= 0 {
+		return 0x2581
+	}
+	return rune(0x2581 + runeIndex - 1)
 }
