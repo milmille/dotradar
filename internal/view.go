@@ -19,6 +19,14 @@ type Container struct {
 
 const HEIGHT_RATIO = 0.85
 
+type IndexRadarLayerEvent struct {
+	time.Time
+}
+
+func (e *IndexRadarLayerEvent) When() time.Time {
+	return e.Time
+}
+
 func View(stateStr string, logger *log.Logger, showBox bool) {
 	logger.Println("starting!")
 	defStyle := tcell.StyleDefault.Background(tcell.ColorReset).Foreground(tcell.ColorReset)
@@ -69,11 +77,10 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	}
 
 	borders := NewBorderLayer(s, fc.Features, mapContainer)
-	radarLayers, err := NewLastNLayers(s, mapContainer, 1, logger)
+	radarLayers, err := NewLastNLayers(s, mapContainer, 30, logger)
 	if err != nil {
 		logger.Fatal(err)
 	}
-	radar := radarLayers[0]
 	// radar := NewRadarLayer(s, mapContainer, time.Now(), logger)
 
 	var boundWidth, boundHeight int
@@ -85,37 +92,27 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	zoom := 5000
 	bound := FindBound(center, boundWidth, boundHeight, zoom)
 
-	radar.Render(bound, mapContainer)
+	radarLayers[0].Render(bound, mapContainer)
 	s.Show()
 	borders.Render(bound, mapContainer)
 	s.Show()
 
-	ticker := time.NewTicker(50 * time.Millisecond)
+	ticker := time.NewTicker(500 * time.Millisecond)
 	tickerDone := make(chan bool)
 	mainDone := make(chan bool)
-	offset := 15
+
 	go func() {
-		index := -8
 		for {
 			select {
 			case <-tickerDone:
-				for j := range 5 {
-					s.SetContent(offset+j, mapContainer.Height+5, ' ', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
-				}
-				s.Show()
+				return
 			case <-ticker.C:
-				for j := range 5 {
-					s.SetContent(offset+j, mapContainer.Height+5, getThrobberChar(j, index), nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
-				}
-				index++
-				if index == 16 {
-					index = -8
-				}
-				s.Show()
+				s.PostEvent(&IndexRadarLayerEvent{Time: time.Now()})
 			}
 		}
 	}()
 
+	layerIndex := 0
 	go func(mainDone chan bool) {
 		for {
 			// Poll event
@@ -136,36 +133,42 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 					// zoom in
 					zoom -= 1000
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
+					stack(s, bound, mapContainer, borders, radarLayers[layerIndex], debounced)
 				} else if ev.Rune() == 'u' || ev.Rune() == 'U' {
 					// zoom out
 					zoom += 1000
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
+					stack(s, bound, mapContainer, borders, radarLayers[layerIndex], debounced)
 				} else if ev.Rune() == 'l' || ev.Rune() == 'L' {
 					// right
 					center = orb.Point{center[0] + 100000, center[1]}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
+					stack(s, bound, mapContainer, borders, radarLayers[layerIndex], debounced)
 				} else if ev.Rune() == 'h' || ev.Rune() == 'H' {
 					// left
 					center = orb.Point{center[0] - 100000, center[1]}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
+					stack(s, bound, mapContainer, borders, radarLayers[layerIndex], debounced)
 				} else if ev.Rune() == 'j' || ev.Rune() == 'J' {
 					// down
 					center = orb.Point{center[0], center[1] - 100000}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
+					stack(s, bound, mapContainer, borders, radarLayers[layerIndex], debounced)
 				} else if ev.Rune() == 'k' || ev.Rune() == 'K' {
 					// up
 					center = orb.Point{center[0], center[1] + 100000}
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
-					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
+					stack(s, bound, mapContainer, borders, radarLayers[layerIndex], debounced)
 				} else if ev.Rune() == 'q' || ev.Rune() == 'Q' {
 					mainDone <- true
 				}
-
+			case *IndexRadarLayerEvent:
+				layerIndex++
+				if layerIndex == len(radarLayers) {
+					layerIndex = 0
+				}
+				bound := FindBound(center, boundWidth, boundHeight, zoom)
+				stack(s, bound, mapContainer, borders, radarLayers[layerIndex], nil)
 			}
 		}
 	}(mainDone)
@@ -176,21 +179,25 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	ticker.Stop()
 }
 
-func stack(s tcell.Screen, bound orb.Bound, container *Container, border, radar Layer, debounced func(f func()), ticker *time.Ticker, tickerDone chan bool) {
+func stack(s tcell.Screen, bound orb.Bound, container *Container, border, radar Layer, debounced func(f func())) {
 	// TODO: s.Clear is clearing the whole screen, should write an implementation to only clear the map container
 	// to prevent clearing other parts of the UI
 	border.Clear()
 	radar.Clear()
-	ticker.Stop()
+	// ticker.Stop()
 	f := func() {
-		ticker.Reset(50 * time.Millisecond)
+		// ticker.Reset(50 * time.Millisecond)
 		border.Clear()
 		radar.Render(bound, container)
 		border.Render(bound, container)
-		tickerDone <- true
+		// tickerDone <- true
 		s.Show()
 	}
-	debounced(f)
+	if debounced != nil {
+		debounced(f)
+	} else {
+		f()
+	}
 	border.Render(bound, container)
 	s.Show()
 }
