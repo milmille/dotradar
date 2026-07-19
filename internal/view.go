@@ -69,7 +69,12 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	}
 
 	borders := NewBorderLayer(s, fc.Features, mapContainer)
-	radar := NewRadarLayer(s, mapContainer)
+	radarLayers, err := NewLastNLayers(s, mapContainer, 1, logger)
+	if err != nil {
+		logger.Fatal(err)
+	}
+	radar := radarLayers[0]
+	// radar := NewRadarLayer(s, mapContainer, time.Now(), logger)
 
 	var boundWidth, boundHeight int
 	if mapContainer == nil {
@@ -86,7 +91,6 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	s.Show()
 
 	ticker := time.NewTicker(50 * time.Millisecond)
-	ticker.Stop()
 	tickerDone := make(chan bool)
 	mainDone := make(chan bool)
 	offset := 15
@@ -138,7 +142,6 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 					zoom += 1000
 					bound := FindBound(center, boundWidth, boundHeight, zoom)
 					stack(s, bound, mapContainer, borders, radar, debounced, ticker, tickerDone)
-					// s.Show()
 				} else if ev.Rune() == 'l' || ev.Rune() == 'L' {
 					// right
 					center = orb.Point{center[0] + 100000, center[1]}
@@ -178,12 +181,12 @@ func stack(s tcell.Screen, bound orb.Bound, container *Container, border, radar 
 	// to prevent clearing other parts of the UI
 	border.Clear()
 	radar.Clear()
-	ticker.Reset(50 * time.Millisecond)
+	ticker.Stop()
 	f := func() {
+		ticker.Reset(50 * time.Millisecond)
 		border.Clear()
 		radar.Render(bound, container)
 		border.Render(bound, container)
-		ticker.Stop()
 		tickerDone <- true
 		s.Show()
 	}
