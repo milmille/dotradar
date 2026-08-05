@@ -75,9 +75,8 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 			Height: int(math.Round(float64(height) * HEIGHT_RATIO)),
 		}
 	}
-
 	borders := NewBorderLayer(s, fc.Features, mapContainer)
-	radarLayers, err := NewLastNLayers(s, mapContainer, 30, logger)
+	radarLayers, err := NewLastNLayers(s, mapContainer, 10, logger)
 	if err != nil {
 		logger.Fatal(err)
 	}
@@ -96,6 +95,10 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 	s.Show()
 	borders.Render(bound, mapContainer)
 	s.Show()
+
+	for i := 0; i < (len(radarLayers)-1)*3; i++ {
+		s.SetContent(8+i, height-8, '-', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
+	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
 	tickerDone := make(chan bool)
@@ -169,6 +172,13 @@ func View(stateStr string, logger *log.Logger, showBox bool) {
 				}
 				bound := FindBound(center, boundWidth, boundHeight, zoom)
 				stack(s, bound, mapContainer, borders, radarLayers[layerIndex], nil)
+				for i := range radarLayers {
+					if i != layerIndex {
+						s.SetContent(8+(i*3), height-8, 0x2022, nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
+					} else {
+						s.SetContent(8+(i*3), height-8, '|', nil, tcell.StyleDefault.Foreground(tcell.ColorWhite).Background(tcell.ColorReset))
+					}
+				}
 			}
 		}
 	}(mainDone)
